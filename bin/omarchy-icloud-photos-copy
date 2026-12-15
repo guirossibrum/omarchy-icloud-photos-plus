@@ -1,0 +1,41 @@
+#!/bin/bash
+# Put a picture or a video on the clipboard in a form other apps can paste.
+#
+# A picture goes as PNG, photos included. JPEG would be several times
+# smaller, but Chromium only reads image/png from the clipboard and pastes
+# nothing when it is offered image/jpeg.
+#
+# A video goes as MP4. The SDR copies already are one; a .MOV is rewrapped
+# without re-encoding, which is a copy of the stream into another container
+# and takes no longer than reading the file.
+#
+# Pictures are re-encoded rather than handed over as they are: the previews
+# carry the camera's EXIF, GPS included, and that should not travel to
+# whatever the picture is pasted into.
+set -euo pipefail
+umask 077
+
+if (( $# != 1 )); then
+  echo "usage: omarchy-icloud-photos-copy FILE" >&2
+  exit 1
+fi
+
+case "${1,,}" in
+  *.mp4|*.m4v)
+    exec wl-copy --type video/mp4 < "$1"
+    ;;
+  *.mov)
+    video=$(mktemp --suffix=.mp4)
+    trap 'rm -f "$video"' EXIT
+    ffmpeg -v error -y -i "$1" -c copy -movflags +faststart "$video"
+    wl-copy --type video/mp4 < "$video"
+    exit 0
+    ;;
+esac
+
+# Only the first frame of a GIF. Finish the conversion before claiming the
+# clipboard: a failed decode should leave whatever was there intact.
+image=$(mktemp --suffix=.png)
+trap 'rm -f "$image"' EXIT
+magick "$1[0]" -auto-orient -strip -define png:compression-level=1 "png:$image"
+wl-copy --type image/png < "$image"
